@@ -1,0 +1,105 @@
+const express = require("express");
+const Workout = require("../models/workout");
+const { userAuth } = require("../middlewares/auth");
+const { HttpError } = require("../utils/errors");
+const { validate, createWorkoutSchema, updateWorkoutSchema } = require("../utils/validation");
+
+const workoutRouter = express.Router();
+
+// A workout with no edits for this long counts as abandoned.
+const STALE_AFTER_MS = 3 * 60 * 60 * 1000; // 3 hours
+
+// Every query includes `user: req.user._id`, so nobody can read or change
+// someone else's workout even if they guess its id.
+const findOwnWorkout = async (req) => {
+  const workout = await Workout.findOne({ _id: req.params.id, user: req.user._id });
+  if (!workout) throw new HttpError(404, "Workout not found");
+  return workout;
+};
+
+// Closes workouts the user forgot to finish. The end time is the last edit,
+// so durations stay honest. A workout with no finished sets is deleted.
+// Runs only when this user opens or starts a workout, so no cron job is needed.
+const closeStaleWorkouts = async (userId) => {
+  const cutoff = new Date(Date.now() - STALE_AFTER_MS);
+  const stale = await Workout.find({ user: userId, finishedAt: null, updatedAt: { $lt: cutoff } });
+
+  for (const w of stale) {
+    const hasDoneSet = w.exercises.some((ex) => ex.sets.some((s) => s.done));
+    if (!hasDoneSet) {
+      await w.deleteOne();
+      continue;
+    }
+    // updateOne with timestamps off, so updatedAt isn't bumped to "now".
+    await Workout.updateOne({ _id: w._id }, { finishedAt: w.updatedAt, autoClosed: true }, { timestamps: false });
+  }
+};
+
+// GET /api/workouts — your recent workouts, newest first
+workoutRouter.get("/workouts", userAuth, async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 20, 50);
+  const workouts = await Workout.find({ user: req.user._id }).sort({ startedAt: -1 }).limit(limit);
+  res.json({ workouts });
+});
+
+// GET /api/workouts/active — the unfinished workout, so the app can resume it
+workoutRouter.get("/workouts/active", userAuth, async (req, res) => {
+  await closeStaleWorkouts(req.user._id);
+  const workout = await Workout.findOne({ user: req.user._id, finishedAt: null }).sort({ startedAt: -1 });
+  res.json({ workout });
+});
+
+// GET /api/workouts/previous?exercise=Bench%20press&exclude=<workoutId>
+// The sets from the last time you did this exercise: the "Previous" column.
+// Must be defined before "/workouts/:id", or "previous" would be read as an id.
+workoutRouter.get("/workouts/previous", userAuth, async (req, res) => {
+  const name = String(req.query.exercise || "").trim();
+  if (!name) throw new HttpError(400, "exercise is required");
+
+  const filter = { user: req.user._id, "exercises.name": name };
+  if (req.query.exclude) filter._id = { $ne: req.query.exclude };
+
+  const last = await Workout.findOne(filter)
+    .collation({ locale: "en", strength: 2 }) // "bench press" matches "Bench Press"
+    .sort({ startedAt: -1 })
+    .select({ startedAt: 1, "exercises.$": 1 }); // only the matching exercise
+
+  res.json({ date: last?.startedAt ?? null, sets: last?.exercises[0]?.sets ?? [] });
+});
+
+// POST /api/workouts — start a workout (only one unfinished at a time)
+workoutRouter.post("/workouts", userAuth, validate(createWorkoutSchema), async (req, res) => {
+  await closeStaleWorkouts(req.user._id);
+  const active = await Workout.findOne({ user: req.user._id, finishedAt: null });
+  if (active) throw new HttpError(409, "Finish your current workout first");
+
+  const workout = await Workout.create({ user: req.user._id, title: req.body.title });
+  res.status(201).json({ workout });
+});
+
+// GET /api/workouts/:id
+workoutRouter.get("/workouts/:id", userAuth, async (req, res) => {
+  res.json({ workout: await findOwnWorkout(req) });
+});
+
+// PUT /api/workouts/:id — save the title, the whole exercise list, or finish it
+workoutRouter.put("/workouts/:id", userAuth, validate(updateWorkoutSchema), async (req, res) => {
+  const workout = await findOwnWorkout(req);
+  const { title, exercises, finished } = req.body;
+
+  if (title !== undefined) workout.title = title;
+  if (exercises !== undefined) workout.exercises = exercises;
+  if (finished) workout.finishedAt = workout.finishedAt ?? new Date();
+
+  await workout.save();
+  res.json({ workout });
+});
+
+// DELETE /api/workouts/:id
+workoutRouter.delete("/workouts/:id", userAuth, async (req, res) => {
+  const workout = await findOwnWorkout(req);
+  await workout.deleteOne();
+  res.status(204).end();
+});
+
+module.exports = workoutRouter;
