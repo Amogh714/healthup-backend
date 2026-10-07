@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const validator = require("validator");
 const { HttpError } = require("./errors");
 
 // Checks req.body against a schema. Bad input gets a 400 before the route runs,
@@ -14,14 +15,16 @@ const validate = (schema) => (req, res, next) => {
 };
 
 // ---- Auth (for your authrouter) ----
+// Field names follow the user model (models/user.js).
 const signupSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(50),
-  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  firstName: z.string().trim().min(1, "Name is required").max(50),
+  lastName: z.string().trim().max(100).optional(),
+  emailId: z.string().trim().toLowerCase().email("Enter a valid email"),
   password: z.string().min(8, "Password must be at least 8 characters").max(72),
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  emailId: z.string().trim().toLowerCase().email("Enter a valid email"),
   password: z.string().min(1, "Password is required"),
 });
 
@@ -48,8 +51,8 @@ const updateWorkoutSchema = z.object({
 });
 
 // ---- Habits ----
-// A day is sent as "YYYY-MM-DD" in the user's own timezone.
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+// A day is sent as "DD-MM-YYYY" in the user's own timezone.
+const day = z.string().regex(/^\d{2}-\d{2}-\d{4}$/, "Use DD-MM-YYYY");
 
 const createHabitSchema = z.object({
   name: z.string().trim().min(1).max(40),
@@ -60,11 +63,23 @@ const createHabitSchema = z.object({
 const updateHabitSchema = createHabitSchema.partial().extend({
   archived: z.boolean().optional(),
 });
-
+const validationatsignup=(req)=>{
+    const {firstName,emailId,password}=req.body||{};
+    if(typeof firstName!=="string"||firstName.trim()===""){
+        throw new HttpError(400,"name is invalid please write a valid name");
+    }
+    else if(typeof emailId!=="string"||!validator.isEmail(emailId)){
+        throw new HttpError(400,"email is invalid");
+    }
+    else if(typeof password!=="string"||!validator.isStrongPassword(password)){
+        throw new HttpError(400,"please enter a strong password");
+    }
+}
 const toggleHabitSchema = z.object({ date: day });
 
 module.exports = {
   validate,
+  validationatsignup,
   signupSchema,
   loginSchema,
   createWorkoutSchema,

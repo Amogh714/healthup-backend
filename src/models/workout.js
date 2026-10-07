@@ -32,7 +32,7 @@ const workoutSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// The most common query is "this user's workouts, newest first".
+
 workoutSchema.index({ user: 1, startedAt: -1 });
 
 module.exports = mongoose.model("Workout", workoutSchema);

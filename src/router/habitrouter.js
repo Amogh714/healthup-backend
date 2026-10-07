@@ -1,7 +1,7 @@
 const express = require("express");
 const Habit = require("../models/habit");
 const HabitLog = require("../models/habitlog");
-const { userAuth } = require("../middlewares/auth");
+const { userauth } = require("../middlewares/auth");
 const { HttpError } = require("../utils/errors");
 const {
   validate,
@@ -21,7 +21,7 @@ const findOwnHabit = async (req) => {
 // GET /api/habits?date=2026-10-03
 // Your active habits, each with `done: true/false` for that day.
 // The app sends today's date in your timezone, so "today" is always your today.
-habitRouter.get("/habits", userAuth, async (req, res) => {
+habitRouter.get("/habits", userauth, async (req, res) => {
   const habits = await Habit.find({ user: req.user._id, archived: false }).sort({ createdAt: 1 });
 
   const date = req.query.date;
@@ -37,13 +37,13 @@ habitRouter.get("/habits", userAuth, async (req, res) => {
 });
 
 // POST /api/habits — create a habit
-habitRouter.post("/habits", userAuth, validate(createHabitSchema), async (req, res) => {
+habitRouter.post("/habits", userauth, validate(createHabitSchema), async (req, res) => {
   const habit = await Habit.create({ ...req.body, user: req.user._id });
   res.status(201).json({ habit });
 });
 
 // PATCH /api/habits/:id — rename, change days, or archive
-habitRouter.patch("/habits/:id", userAuth, validate(updateHabitSchema), async (req, res) => {
+habitRouter.patch("/habits/:id", userauth, validate(updateHabitSchema), async (req, res) => {
   const habit = await findOwnHabit(req);
   Object.assign(habit, req.body);
   await habit.save();
@@ -51,7 +51,7 @@ habitRouter.patch("/habits/:id", userAuth, validate(updateHabitSchema), async (r
 });
 
 // DELETE /api/habits/:id — delete a habit and all its history
-habitRouter.delete("/habits/:id", userAuth, async (req, res) => {
+habitRouter.delete("/habits/:id", userauth, async (req, res) => {
   const habit = await findOwnHabit(req);
   await HabitLog.deleteMany({ habit: habit._id });
   await habit.deleteOne();
@@ -60,7 +60,7 @@ habitRouter.delete("/habits/:id", userAuth, async (req, res) => {
 
 // POST /api/habits/:id/toggle  { "date": "2026-10-03" }
 // Ticks the habit for that day, or unticks it if it was already ticked.
-habitRouter.post("/habits/:id/toggle", userAuth, validate(toggleHabitSchema), async (req, res) => {
+habitRouter.post("/habits/:id/toggle", userauth, validate(toggleHabitSchema), async (req, res) => {
   const habit = await findOwnHabit(req);
   const { date } = req.body;
 
