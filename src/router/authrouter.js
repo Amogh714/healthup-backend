@@ -1,4 +1,5 @@
 const express = require("express");
+const crypto = require("crypto");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const validator = require("validator");
@@ -8,18 +9,9 @@ const { validationatsignup } = require("../utils/validation");
 
 const authRouter = express.Router();
 
-const TOKEN_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-
-const cookieOptions = {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    maxAge: TOKEN_AGE_MS,
-};
-
-//never send the hashed password back
+//never send the hashed password or the refresh token hash back
 const safeUser = (user) => {
-    const { password, ...rest } = user.toObject();
+    const { password, refreshtoken, ...rest } = user.toObject();
     return rest;
 };
 
@@ -48,7 +40,7 @@ authRouter.post("/signup",async(req,res)=>{
         throw err;
     }
     const token=jwt.sign({_id:user._id},process.env.JWT_ACCESS_SECRET,{expiresIn:"7d"});
-    res.cookie("token",token,cookieOptions).status(201).send(safeUser(user));
+    res.cookie("token",token).status(201).send(safeUser(user));
 })
 
 authRouter.post("/login", async(req,res)=>{
@@ -64,13 +56,26 @@ authRouter.post("/login", async(req,res)=>{
     if(!ispasswordright){
         throw new HttpError(401,"invalid credentials");
     }
-    const token=jwt.sign({_id:user._id},process.env.JWT_ACCESS_SECRET,{expiresIn:"7d"});
-    res.cookie("token",token,cookieOptions).send(safeUser(user));
+    const options={
+        httpOnly:true,
+        secure:true
+    }
+    const accessToken=jwt.sign({_id:user._id},process.env.JWT_ACCESS_SECRET,{expiresIn:"1h"});
+    const refreshToken=jwt.sign({_id:user._id},process.env.JWT_REFRESH_SECRET,{expiresIn:"7d"});
+    //only the sha256 hash of the refresh token is stored, never the token itself
+    user.refreshtoken=crypto.createHash("sha256").update(refreshToken).digest("hex");
+    await user.save();
+    res.cookie("accesstoken",accessToken,options).cookie("refreshtoken",refreshToken,options).send(safeUser(user));
 })
 
-authRouter.post("/logout",(req,res)=>{
-    const { maxAge, ...clearOptions } = cookieOptions;
-    res.clearCookie("token",clearOptions);
+authRouter.post("/logout",userauth,async (req,res)=>{
+    const user= await User.findById(req.user._id);
+    user.refreshtoken=undefined;
+    await user.save();
+
+
+    res.clearCookie("accesstoken");
+    res.clearCookie("refreshtoken");
     res.send("logout successfull")
 })
 

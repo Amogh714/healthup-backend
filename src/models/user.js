@@ -48,6 +48,9 @@ const userSchema= new mongoose.Schema({
                 throw new Error("invalid gender")
             }
         }
+    },
+    refreshtoken:{
+        type:String
     }
 },
 {
