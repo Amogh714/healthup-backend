@@ -2,12 +2,18 @@ const express = require("express");
 const Workout = require("../models/workout");
 const { userauth } = require("../middlewares/auth");
 const { HttpError } = require("../utils/errors");
-const { validate, createWorkoutSchema, updateWorkoutSchema } = require("../utils/validation");
+const {
+  validate,
+  createWorkoutSchema,
+  updateWorkoutSchema,
+  addExerciseSchema,
+} = require("../utils/validation");
 
 const workoutRouter = express.Router();
 
 // A workout with no edits for this long counts as abandoned.
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000; // 3 hours
+const MAX_EXERCISES = 30; // same limit as updateWorkoutSchema
 
 // Every query includes `user: req.user._id`, so nobody can read or change
 // someone else's workout even if they guess its id.
@@ -91,6 +97,33 @@ workoutRouter.put("/workouts/:id", userauth, validate(updateWorkoutSchema), asyn
   if (exercises !== undefined) workout.exercises = exercises;
   if (finished) workout.finishedAt = workout.finishedAt ?? new Date();
 
+  await workout.save();
+  res.json({ workout });
+});
+
+// POST /api/workouts/:id/exercises  { "name": "Bench press", "sets"?: [...] }
+// Adds one exercise to the end of the workout.
+workoutRouter.post("/workouts/:id/exercises", userauth, validate(addExerciseSchema), async (req, res) => {
+  const workout = await findOwnWorkout(req);
+  if (workout.exercises.length >= MAX_EXERCISES) {
+    throw new HttpError(400, `A workout can have at most ${MAX_EXERCISES} exercises`);
+  }
+
+  workout.exercises.push({ name: req.body.name, sets: req.body.sets ?? [] });
+  await workout.save();
+  res.status(201).json({ workout });
+});
+
+// DELETE /api/workouts/:id/exercises/:index — remove one exercise and its sets
+// Exercises have no id of their own, so they are picked by position: 0 is the first.
+workoutRouter.delete("/workouts/:id/exercises/:index", userauth, async (req, res) => {
+  const workout = await findOwnWorkout(req);
+  const index = Number(req.params.index);
+  if (!Number.isInteger(index) || index < 0 || index >= workout.exercises.length) {
+    throw new HttpError(404, "Exercise not found");
+  }
+
+  workout.exercises.splice(index, 1);
   await workout.save();
   res.json({ workout });
 });

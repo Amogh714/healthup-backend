@@ -4,7 +4,7 @@ const {User}=require("../models/user.js");
 
 const userauth=async (req,res,next)=>{
    try{//read the token
-   const {token}=req.cookies;
+   const token=req.cookies.accesstoken;
    if(!token){
     return res.status(401).send("ERROR NO TOKEN");
    }

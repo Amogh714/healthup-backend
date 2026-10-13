@@ -40,6 +40,12 @@ const exerciseSchema = z.object({
   sets: z.array(setSchema).max(30),
 });
 
+// Adding one exercise to a workout. Sets are optional: it can start empty.
+const addExerciseSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  sets: z.array(setSchema).max(30).optional(),
+});
+
 const createWorkoutSchema = z.object({
   title: z.string().trim().min(1).max(60).optional(),
 });
@@ -51,8 +57,8 @@ const updateWorkoutSchema = z.object({
 });
 
 // ---- Habits ----
-// A day is sent as "DD-MM-YYYY" in the user's own timezone.
-const day = z.string().regex(/^\d{2}-\d{2}-\d{4}$/, "Use DD-MM-YYYY");
+// A day is sent as "YYYY-MM-DD" in the user's own timezone.
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
 const createHabitSchema = z.object({
   name: z.string().trim().min(1).max(40),
@@ -77,6 +83,9 @@ const validationatsignup=(req)=>{
 }
 const toggleHabitSchema = z.object({ date: day });
 
+// The heatmap's date range. It arrives in the URL (?from=...&to=...), not the body.
+const heatmapQuerySchema = z.object({ from: day, to: day });
+
 module.exports = {
   validate,
   validationatsignup,
@@ -84,7 +93,9 @@ module.exports = {
   loginSchema,
   createWorkoutSchema,
   updateWorkoutSchema,
+  addExerciseSchema,
   createHabitSchema,
   updateHabitSchema,
   toggleHabitSchema,
+  heatmapQuerySchema,
 };

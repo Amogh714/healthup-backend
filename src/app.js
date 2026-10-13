@@ -8,6 +8,7 @@ const { notFound, errorHandler } = require("./utils/errors");
 const authRouter = require("./router/authrouter");
 const workoutRouter = require("./router/workoutrouter");
 const habitRouter = require("./router/habitrouter");
+const userRouter = require("./router/userrouter");
 
 const app = express();
 
@@ -19,6 +20,7 @@ app.get("/api/health", (req, res) => res.json({ ok: true }));
 app.use("/", authRouter);
 app.use("/", workoutRouter);
 app.use("/", habitRouter);
+app.use("/", userRouter);
 
 // These two must stay last: unknown URLs, then every error.
 app.use(notFound);

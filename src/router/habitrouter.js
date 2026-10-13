@@ -8,9 +8,14 @@ const {
   createHabitSchema,
   updateHabitSchema,
   toggleHabitSchema,
+  heatmapQuerySchema,
 } = require("../utils/validation");
 
 const habitRouter = express.Router();
+
+// The longest range one heatmap request may cover.
+const MAX_HEATMAP_DAYS = 366;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const findOwnHabit = async (req) => {
   const habit = await Habit.findOne({ _id: req.params.id, user: req.user._id });
@@ -34,6 +39,35 @@ habitRouter.get("/habits", userauth, async (req, res) => {
   res.json({
     habits: habits.map((h) => ({ ...h.toObject(), done: doneIds.has(h._id.toString()) })),
   });
+});
+
+// GET /api/habits/heatmap?from=2026-07-01&to=2026-10-08
+// How many habits you ticked on each day in the range (both ends included).
+// Days with no ticks are left out; the app treats a missing day as 0.
+habitRouter.get("/habits/heatmap", userauth, async (req, res) => {
+  const result = heatmapQuerySchema.safeParse(req.query);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    throw new HttpError(400, `${first.path.join(".")}: ${first.message}`);
+  }
+  const { from, to } = result.data;
+
+  // "YYYY-MM-DD" strings sort in date order, so they can be compared directly.
+  if (from > to) throw new HttpError(400, "from must not be after to");
+  const span = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+  if (!(span <= MAX_HEATMAP_DAYS)) {
+    throw new HttpError(400, `Range must be a valid one of at most ${MAX_HEATMAP_DAYS} days`);
+  }
+
+  // One HabitLog = one tick, so the count for a day is its number of logs.
+  const days = await HabitLog.aggregate([
+    { $match: { user: req.user._id, date: { $gte: from, $lte: to } } },
+    { $group: { _id: "$date", count: { $sum: 1 } } },
+    { $sort: { _id: 1 } },
+    { $project: { _id: 0, date: "$_id", count: 1 } },
+  ]);
+
+  res.json({ from, to, days });
 });
 
 // POST /api/habits — create a habit

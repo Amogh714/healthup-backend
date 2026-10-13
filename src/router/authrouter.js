@@ -4,10 +4,17 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const validator = require("validator");
 const { User } = require("../models/user");
+const { userauth } = require("../middlewares/auth");
 const { HttpError } = require("../utils/errors");
 const { validationatsignup } = require("../utils/validation");
 
 const authRouter = express.Router();
+
+//same options for setting and clearing, or the browser may keep the cookie
+const options={
+    httpOnly:true,
+    secure:true
+}
 
 //never send the hashed password or the refresh token hash back
 const safeUser = (user) => {
@@ -30,6 +37,11 @@ authRouter.post("/signup",async(req,res)=>{
         gender
     });
 
+    const accessToken=jwt.sign({_id:user._id},process.env.JWT_ACCESS_SECRET,{expiresIn:"1h"});
+    const refreshToken=jwt.sign({_id:user._id},process.env.JWT_REFRESH_SECRET,{expiresIn:"7d"});
+    //only the sha256 hash of the refresh token is stored, never the token itself
+    user.refreshtoken=crypto.createHash("sha256").update(refreshToken).digest("hex");
+
     try{
         await user.save();
     }catch(err){
@@ -39,8 +51,7 @@ authRouter.post("/signup",async(req,res)=>{
         }
         throw err;
     }
-    const token=jwt.sign({_id:user._id},process.env.JWT_ACCESS_SECRET,{expiresIn:"7d"});
-    res.cookie("token",token).status(201).send(safeUser(user));
+    res.cookie("accesstoken",accessToken,options).cookie("refreshtoken",refreshToken,options).status(201).send(safeUser(user));
 })
 
 authRouter.post("/login", async(req,res)=>{
@@ -56,10 +67,6 @@ authRouter.post("/login", async(req,res)=>{
     if(!ispasswordright){
         throw new HttpError(401,"invalid credentials");
     }
-    const options={
-        httpOnly:true,
-        secure:true
-    }
     const accessToken=jwt.sign({_id:user._id},process.env.JWT_ACCESS_SECRET,{expiresIn:"1h"});
     const refreshToken=jwt.sign({_id:user._id},process.env.JWT_REFRESH_SECRET,{expiresIn:"7d"});
     //only the sha256 hash of the refresh token is stored, never the token itself
@@ -74,8 +81,8 @@ authRouter.post("/logout",userauth,async (req,res)=>{
     await user.save();
 
 
-    res.clearCookie("accesstoken");
-    res.clearCookie("refreshtoken");
+    res.clearCookie("accesstoken",options);
+    res.clearCookie("refreshtoken",options);
     res.send("logout successfull")
 })
 
