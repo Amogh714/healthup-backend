@@ -92,7 +92,9 @@ const updateProfileValidation=(req)=>{
         "age",
         "gender"
     ];
-    const isvalidate=Object.keys(req.body).every((feilds)=>appendablefeilds.includes(feilds));
+    const feilds=Object.keys(req.body||{});
+    //an empty or missing body has nothing to update
+    const isvalidate=feilds.length>0&&feilds.every((feild)=>appendablefeilds.includes(feild));
 
     return isvalidate;
 }
