@@ -85,10 +85,22 @@ const toggleHabitSchema = z.object({ date: day });
 
 // The heatmap's date range. It arrives in the URL (?from=...&to=...), not the body.
 const heatmapQuerySchema = z.object({ from: day, to: day });
+const updateProfileValidation=(req)=>{
+    const appendablefeilds=[
+        "firstName",
+        "lastName",
+        "age",
+        "gender"
+    ];
+    const isvalidate=Object.keys(req.body).every((feilds)=>appendablefeilds.includes(feilds));
+
+    return isvalidate;
+}
 
 module.exports = {
   validate,
   validationatsignup,
+  updateProfileValidation,
   signupSchema,
   loginSchema,
   createWorkoutSchema,
