@@ -85,6 +85,9 @@ const toggleHabitSchema = z.object({ date: day });
 
 // The heatmap's date range. It arrives in the URL (?from=...&to=...), not the body.
 const heatmapQuerySchema = z.object({ from: day, to: day });
+
+// "Today" in the user's timezone, sent by the app (?date=...) for streaks.
+const streakQuerySchema = z.object({ date: day });
 const updateProfileValidation=(req)=>{
     const appendablefeilds=[
         "firstName",
@@ -112,4 +115,5 @@ module.exports = {
   updateHabitSchema,
   toggleHabitSchema,
   heatmapQuerySchema,
+  streakQuerySchema,
 };

@@ -1,0 +1,38 @@
+:root {
+  --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #6b7385; --line: #dfe3ea;
+  --accent: #2563eb; --danger: #dc2626; --ok: #15803d;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #11141b; --card: #1a1f2b; --text: #e8ebf2; --muted: #98a1b5; --line: #2c3342; --accent: #6b9bff; --danger: #f87171; --ok: #4ade80; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+h1 { font-size: 1.3rem; margin: 0; }
+h2 { font-size: 1rem; margin: 1.25rem 0 .5rem; }
+
+.card { max-width: 640px; margin: 1rem auto; padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.card.narrow { max-width: 380px; margin-top: 12vh; }
+.center { text-align: center; margin-top: 30vh; }
+.bar, .row { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.row { margin: .5rem 0; }
+.muted { color: var(--muted); } .small { font-size: .85rem; }
+.error { color: var(--danger); } .ok { color: var(--ok); font-weight: 600; }
+
+form { display: flex; flex-direction: column; gap: .6rem; margin: 1rem 0; }
+input, select, textarea { width: 100%; padding: .65rem; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+textarea { resize: vertical; margin-top: .75rem; }
+button { font: inherit; padding: .55rem 1rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; cursor: pointer; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; }
+
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { padding: .4rem .6rem; border-left: 3px solid var(--line); margin-bottom: .35rem; }
+.timeline .step { color: var(--muted); font-size: .85rem; border-color: var(--accent); }
+.timeline .tool.ok { border-color: var(--ok); } .timeline .tool.error { border-color: var(--danger); }
+pre { overflow-x: auto; font-size: .8rem; background: var(--bg); padding: .5rem; border-radius: 6px; }
+.reply { white-space: pre-wrap; line-height: 1.5; }
+.plan { border: 1px solid var(--accent); border-radius: 10px; padding: .75rem 1rem; margin-top: 1rem; }
+.plan ul { padding-left: 1.1rem; } .plan li { margin-bottom: .5rem; }

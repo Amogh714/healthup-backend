@@ -2,6 +2,10 @@ const express = require("express");
 const Workout = require("../models/workout");
 const { userauth } = require("../middlewares/auth");
 const { HttpError } = require("../utils/errors");
+const { emitToUser } = require("../socket");
+const { projectLift } = require("../utils/lift");
+const { bestE1RMBySession } = require("../utils/e1rm");
+const { coachingFor } = require("../utils/gemini");
 const {
   validate,
   createWorkoutSchema,
@@ -73,6 +77,27 @@ workoutRouter.get("/workouts/previous", userauth, async (req, res) => {
   res.json({ date: last?.startedAt ?? null, sets: last?.exercises[0]?.sets ?? [] });
 });
 
+// GET /api/workouts/predict?exercise=Bench%20press
+// Estimates your one-rep max for each past session (Epley), fits a trend line and
+// projects it 4 weeks ahead. Gemini then explains it in plain English.
+// Must be defined before "/workouts/:id" for the same reason as "previous".
+workoutRouter.get("/workouts/predict", userauth, async (req, res) => {
+  const name = String(req.query.exercise || "").trim();
+  if (!name) throw new HttpError(400, "exercise is required");
+
+  const rows = await bestE1RMBySession(req.user._id, name);
+
+  if (rows.length < 2) {
+    throw new HttpError(400, "Need at least 2 workouts with finished sets for this exercise");
+  }
+
+  const sessions = rows.map((r) => ({ date: r.date, e1rm: r.e1rm }));
+  const projection = projectLift(sessions);
+  const coaching = await coachingFor(name, sessions, projection);
+
+  res.json({ exercise: name, sessions, ...projection, coaching });
+});
+
 // POST /api/workouts — start a workout (only one unfinished at a time)
 workoutRouter.post("/workouts", userauth, validate(createWorkoutSchema), async (req, res) => {
   await closeStaleWorkouts(req.user._id);
@@ -80,6 +105,7 @@ workoutRouter.post("/workouts", userauth, validate(createWorkoutSchema), async (
   if (active) throw new HttpError(409, "Finish your current workout first");
 
   const workout = await Workout.create({ user: req.user._id, title: req.body.title });
+  emitToUser(req.user._id, "workout:changed", { workout });
   res.status(201).json({ workout });
 });
 
@@ -98,6 +124,7 @@ workoutRouter.put("/workouts/:id", userauth, validate(updateWorkoutSchema), asyn
   if (finished) workout.finishedAt = workout.finishedAt ?? new Date();
 
   await workout.save();
+  emitToUser(req.user._id, "workout:changed", { workout });
   res.json({ workout });
 });
 
@@ -111,6 +138,7 @@ workoutRouter.post("/workouts/:id/exercises", userauth, validate(addExerciseSche
 
   workout.exercises.push({ name: req.body.name, sets: req.body.sets ?? [] });
   await workout.save();
+  emitToUser(req.user._id, "workout:changed", { workout });
   res.status(201).json({ workout });
 });
 
@@ -125,6 +153,7 @@ workoutRouter.delete("/workouts/:id/exercises/:index", userauth, async (req, res
 
   workout.exercises.splice(index, 1);
   await workout.save();
+  emitToUser(req.user._id, "workout:changed", { workout });
   res.json({ workout });
 });
 
@@ -132,6 +161,7 @@ workoutRouter.delete("/workouts/:id/exercises/:index", userauth, async (req, res
 workoutRouter.delete("/workouts/:id", userauth, async (req, res) => {
   const workout = await findOwnWorkout(req);
   await workout.deleteOne();
+  emitToUser(req.user._id, "workout:deleted", { id: workout._id });
   res.status(204).end();
 });
 

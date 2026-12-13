@@ -3,12 +3,15 @@ const Habit = require("../models/habit");
 const HabitLog = require("../models/habitlog");
 const { userauth } = require("../middlewares/auth");
 const { HttpError } = require("../utils/errors");
+const { emitToUser } = require("../socket");
+const { computeStreaks } = require("../utils/streaks");
 const {
   validate,
   createHabitSchema,
   updateHabitSchema,
   toggleHabitSchema,
   heatmapQuerySchema,
+  streakQuerySchema,
 } = require("../utils/validation");
 
 const habitRouter = express.Router();
@@ -70,9 +73,38 @@ habitRouter.get("/habits/heatmap", userauth, async (req, res) => {
   res.json({ from, to, days });
 });
 
+// GET /api/habits/streaks?date=2026-10-03
+// Current and longest streak for each active habit. `date` is today in your timezone.
+habitRouter.get("/habits/streaks", userauth, async (req, res) => {
+  const result = streakQuerySchema.safeParse(req.query);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    throw new HttpError(400, `${first.path.join(".")}: ${first.message}`);
+  }
+  const { date: today } = result.data;
+
+  const habits = await Habit.find({ user: req.user._id, archived: false }).sort({ createdAt: 1 });
+
+  // One row per habit holding all its tick dates in order, then the streak maths in JS.
+  const rows = await HabitLog.aggregate([
+    { $match: { user: req.user._id, habit: { $in: habits.map((h) => h._id) }, date: { $lte: today } } },
+    { $sort: { date: 1 } },
+    { $group: { _id: "$habit", dates: { $push: "$date" } } },
+  ]);
+  const datesByHabit = new Map(rows.map((r) => [r._id.toString(), r.dates]));
+
+  res.json({
+    streaks: habits.map((h) => ({
+      habitId: h._id,
+      ...computeStreaks(datesByHabit.get(h._id.toString()) ?? [], h.days, today),
+    })),
+  });
+});
+
 // POST /api/habits — create a habit
 habitRouter.post("/habits", userauth, validate(createHabitSchema), async (req, res) => {
   const habit = await Habit.create({ ...req.body, user: req.user._id });
+  emitToUser(req.user._id, "habit:changed", { habit });
   res.status(201).json({ habit });
 });
 
@@ -81,6 +113,7 @@ habitRouter.patch("/habits/:id", userauth, validate(updateHabitSchema), async (r
   const habit = await findOwnHabit(req);
   Object.assign(habit, req.body);
   await habit.save();
+  emitToUser(req.user._id, "habit:changed", { habit });
   res.json({ habit });
 });
 
@@ -89,6 +122,7 @@ habitRouter.delete("/habits/:id", userauth, async (req, res) => {
   const habit = await findOwnHabit(req);
   await HabitLog.deleteMany({ habit: habit._id });
   await habit.deleteOne();
+  emitToUser(req.user._id, "habit:deleted", { id: habit._id });
   res.status(204).end();
 });
 
@@ -102,6 +136,7 @@ habitRouter.post("/habits/:id/toggle", userauth, validate(toggleHabitSchema), as
   if (!removed) {
     await HabitLog.create({ user: req.user._id, habit: habit._id, date });
   }
+  emitToUser(req.user._id, "habit:toggled", { habitId: habit._id, date, done: !removed });
   res.json({ habitId: habit._id, date, done: !removed });
 });
 

@@ -75,6 +75,40 @@ authRouter.post("/login", async(req,res)=>{
     res.cookie("accesstoken",accessToken,options).cookie("refreshtoken",refreshToken,options).send(safeUser(user));
 })
 
+//the frontend calls this when an api call fails with 401 (access token expired)
+//rotation: every refresh gives a brand new refresh token and the old one stops working
+authRouter.post("/refresh",async(req,res)=>{
+    const oldToken=req.cookies.refreshtoken;
+    if(!oldToken){
+        throw new HttpError(401,"no refresh token");
+    }
+    let decoded;
+    try{
+        decoded=jwt.verify(oldToken,process.env.JWT_REFRESH_SECRET);
+    }catch(err){
+        //expired or tampered with
+        throw new HttpError(401,"invalid refresh token");
+    }
+    const user=await User.findById(decoded._id);
+    if(!user||!user.refreshtoken){
+        throw new HttpError(401,"please login again");
+    }
+    const oldHash=crypto.createHash("sha256").update(oldToken).digest("hex");
+    if(oldHash!==user.refreshtoken){
+        //a valid token that is no longer the current one means it was already rotated,
+        //so it may have been stolen. kill the whole session
+        user.refreshtoken=undefined;
+        await user.save();
+        throw new HttpError(401,"refresh token reuse detected, please login again");
+    }
+    const accessToken=jwt.sign({_id:user._id},process.env.JWT_ACCESS_SECRET,{expiresIn:"1h"});
+    //jti makes the token unique even if two are issued in the same second
+    const refreshToken=jwt.sign({_id:user._id,jti:crypto.randomUUID()},process.env.JWT_REFRESH_SECRET,{expiresIn:"7d"});
+    user.refreshtoken=crypto.createHash("sha256").update(refreshToken).digest("hex");
+    await user.save();
+    res.cookie("accesstoken",accessToken,options).cookie("refreshtoken",refreshToken,options).send(safeUser(user));
+})
+
 authRouter.post("/logout",userauth,async (req,res)=>{
     const user= await User.findById(req.user._id);
     user.refreshtoken=undefined;
