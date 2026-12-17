@@ -11,10 +11,7 @@ const { validationatsignup } = require("../utils/validation");
 const authRouter = express.Router();
 
 //same options for setting and clearing, or the browser may keep the cookie
-const options={
-    httpOnly:true,
-    secure:true
-}
+const options=require("../utils/cookies");
 
 //never send the hashed password or the refresh token hash back
 const safeUser = (user) => {

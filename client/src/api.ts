@@ -3,19 +3,18 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:7777'
 
 // The server keeps both tokens in httpOnly cookies, so JavaScript never sees them.
-// That is safer than holding the access token in memory (an XSS bug can't read it),
-// so the client only keeps the logged-in user in React state and sends cookies along.
+// cookies are safer than keeping the token in memory (xss cant read them)
+// so the client only keeps the user in state
 export const api = axios.create({ baseURL: API_URL, withCredentials: true })
 
-// The UI registers this so a dead session sends the user back to the login page.
+// ui sets this so a dead session goes back to login
 let onSessionExpired: () => void = () => {}
 export const setOnSessionExpired = (fn: () => void) => {
   onSessionExpired = fn
 }
 
-// Several requests can fail with 401 at the same moment. They must share ONE refresh
-// call: the server rotates the refresh token, so a second parallel call would look
-// like a stolen token being replayed and log the user out.
+// many requests can 401 together, they must share ONE refresh call
+// server rotates the refresh token so a 2nd parallel call looks like a replay and logs me out
 let refreshing: Promise<void> | null = null
 export const refreshSession = (): Promise<void> => {
   refreshing ??= api
@@ -37,7 +36,7 @@ api.interceptors.response.use(
     const expired = error.response?.status === 401 && original && !original._retried
     if (!expired || NO_REFRESH.includes(original.url ?? '')) return Promise.reject(error)
 
-    original._retried = true // retry each request only once, or a bad session would loop
+    original._retried = true // retry only once or it loops
     try {
       await refreshSession()
     } catch {
@@ -60,11 +59,52 @@ export const errorMessage = (err: unknown): string => {
 
 // ---- agent streaming ----
 export interface PlanExercise { name: string; sets: number; reps: number; weightKg: number }
+export interface PlanDay { weekday: number; focus: string; exercises: PlanExercise[] }
 export interface Plan {
   title: string
   rationale: string
-  sessions: { day: number; focus: string; exercises: PlanExercise[] }[]
+  split: PlanDay[] // repeats every week; weekday 1 = Monday ... 7 = Sunday
 }
+
+export const GOAL_LABELS = {
+  fat_loss: 'Fat loss',
+  muscle_gain: 'Muscle gain',
+  strength: 'Strength',
+  recomposition: 'Recomposition',
+} as const
+export const EQUIPMENT_LABELS = {
+  full_gym: 'Full gym',
+  home_dumbbells: 'Home (dumbbells)',
+  bodyweight_only: 'Bodyweight only',
+} as const
+export const EXPERIENCE_LABELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' } as const
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+export interface Goal {
+  goalType: keyof typeof GOAL_LABELS
+  targetDate: string // YYYY-MM-DD
+  daysPerWeek: number
+  equipment: keyof typeof EQUIPMENT_LABELS
+  experience: keyof typeof EXPERIENCE_LABELS
+  notes: string
+}
+
+// today as YYYY-MM-DD in my timezone
+export const localToday = () => new Date().toLocaleDateString('en-CA')
+
+// timezone name like Asia/Kolkata, server needs it to pick the day of a workout
+export const localTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export interface WorkoutSet { weight: number | null; reps: number | null; done: boolean }
+export interface Workout {
+  _id: string
+  title: string
+  startedAt: string
+  finishedAt: string | null
+  exercises: { name: string; sets: WorkoutSet[] }[]
+}
+
+export const daysUntil =(date: string) => Math.round((Date.parse(date) - Date.parse(localToday())) / 86_400_000)
 
 export type AgentEvent =
   | { type: 'step_start'; data: { step: number; maxSteps: number } }
@@ -85,8 +125,8 @@ const post = (prompt: string, signal: AbortSignal) =>
     signal,
   })
 
-// POST + abort means EventSource can't be used (it is GET-only), so the stream is read
-// by hand: bytes -> text -> blocks separated by a blank line -> { type, data }.
+// post + abort so no EventSource (get only), reading the stream by hand
+// bytes -> text -> blocks split by blank line -> {type,data}
 export const streamAgent = async (prompt: string, signal: AbortSignal, onEvent: (e: AgentEvent) => void) => {
   let res = await post(prompt, signal)
   if (res.status === 401) {
@@ -109,7 +149,7 @@ export const streamAgent = async (prompt: string, signal: AbortSignal, onEvent: 
     if (done) break
     buffer += value
     const blocks = buffer.split('\n\n')
-    buffer = blocks.pop() ?? '' // the last piece may be half-received
+    buffer = blocks.pop() ?? '' // last piece may be half done
     for (const block of blocks) {
       const type = /^event: (.*)$/m.exec(block)?.[1]
       const data = /^data: (.*)$/m.exec(block)?.[1]

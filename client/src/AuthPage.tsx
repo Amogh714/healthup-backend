@@ -31,8 +31,8 @@ export default function AuthPage({ onAuthed }: { onAuthed: (u: User) => void }) 
   }
 
   return (
-    <main className="card narrow">
-      <h1>HealthUp Coach</h1>
+    <main className="page auth">
+      <h1>Health<span style={{ color: 'var(--accent)' }}>Up</span></h1>
       <form onSubmit={submit}>
         {mode === 'register' && (
           <>

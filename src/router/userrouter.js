@@ -14,11 +14,8 @@ const userRouter = express.Router();
 // userauth has already put the logged-in user on req.user, so none of these
 // need an id in the URL or a second lookup.
 
-//must match the options in authrouter.js, or the browser may keep the cookies
-const options={
-    httpOnly:true,
-    secure:true
-}
+//the same options authrouter.js uses, or the browser may keep the cookies
+const options=require("../utils/cookies");
 
 //never send the hashed password or the refresh token hash back
 const safeUser = (user) => {

@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react'
-import { approvePlan, errorMessage, streamAgent, type AgentEvent, type Plan } from './api'
-import type { User } from './App'
+import { approvePlan, errorMessage, streamAgent, WEEKDAYS, type AgentEvent, type Plan } from './api'
 
 type Item =
   | { kind: 'step'; step: number; maxSteps: number }
@@ -9,10 +8,10 @@ type Item =
 type Status = 'idle' | 'running' | 'done' | 'stopped' | 'error'
 type PlanState = 'pending' | 'saving' | 'saved' | 'rejected'
 
-const DEFAULT_PROMPT = 'My bench has stalled, plan my next 2 weeks.'
+const DEFAULT_PROMPT = 'My bench has stalled. Build my weekly training plan for my goal.'
 const MAX_PROMPT = 500 // same cap as the server
 
-export default function AgentPage({ user, onLogout }: { user: User; onLogout: () => void }) {
+export default function AgentPage() {
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT)
   const [status, setStatus] = useState<Status>('idle')
   const [text, setText] = useState('')
@@ -102,14 +101,9 @@ export default function AgentPage({ user, onLogout }: { user: User; onLogout: ()
   const running = status === 'running'
 
   return (
-    <main className="card">
-      <header className="bar">
-        <h1>Training Coach</h1>
-        <span className="muted small">
-          {user.firstName} · <button className="link" onClick={onLogout}>Log out</button>
-        </span>
-      </header>
-
+    <main className="page">
+      <h1>Training Coach</h1>
+      <section>
       <textarea
         value={prompt}
         maxLength={MAX_PROMPT}
@@ -126,6 +120,8 @@ export default function AgentPage({ user, onLogout }: { user: User; onLogout: ()
           <button className="primary" disabled={!prompt.trim()} onClick={() => send(prompt.trim())}>Send</button>
         )}
       </div>
+
+      </section>
 
       {running && !text && items.length === 0 && <p className="muted">Coach is thinking…</p>}
       {status === 'stopped' && <p className="muted">Stopped.</p>}
@@ -169,19 +165,21 @@ export default function AgentPage({ user, onLogout }: { user: User; onLogout: ()
 
       {proposal && planState !== 'rejected' && (
         <section className="plan">
-          <h2>{proposal.plan.title}</h2>
+          <h2>Proposed plan</h2>
+          <p className="plan-title">{proposal.plan.title}</p>
+          <p className="muted small">A weekly split that repeats until your goal date.</p>
           <p>{proposal.plan.rationale}</p>
           <ul>
-            {proposal.plan.sessions.map((s) => (
-              <li key={s.day}>
-                <strong>Day {s.day} · {s.focus}</strong>
+            {proposal.plan.split.map((d) => (
+              <li key={d.weekday}>
+                <strong>{WEEKDAYS[d.weekday - 1]} · {d.focus}</strong>
                 <br />
-                {s.exercises.map((x) => `${x.name} ${x.sets}×${x.reps} @ ${x.weightKg} kg`).join(', ')}
+                {d.exercises.map((x) => `${x.name} ${x.sets}×${x.reps} @ ${x.weightKg} kg`).join(', ')}
               </li>
             ))}
           </ul>
           {planState === 'saved' ? (
-            <p className="ok">Plan saved ✓</p>
+            <p className="ok">Saved as your active plan ✓ It now shows on your dashboard.</p>
           ) : (
             <div className="row">
               <button className="primary" disabled={planState === 'saving'} onClick={approve}>

@@ -48,6 +48,8 @@ const addExerciseSchema = z.object({
 
 const createWorkoutSchema = z.object({
   title: z.string().trim().min(1).max(60).optional(),
+  // Log a workout for an earlier day: "YYYY-MM-DD" in the user's timezone. Omit for "now".
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional(),
 });
 
 const updateWorkoutSchema = z.object({
@@ -86,6 +88,10 @@ const toggleHabitSchema = z.object({ date: day });
 // The heatmap's date range. It arrives in the URL (?from=...&to=...), not the body.
 const heatmapQuerySchema = z.object({ from: day, to: day });
 
+// The workout heatmap also needs the user's timezone (an IANA name such as
+// "Asia/Kolkata"), because a workout counts on the calendar day it happened for them.
+const workoutHeatmapQuerySchema = heatmapQuerySchema.extend({ tz: z.string().max(64).default("UTC") });
+
 // "Today" in the user's timezone, sent by the app (?date=...) for streaks.
 const streakQuerySchema = z.object({ date: day });
 const updateProfileValidation=(req)=>{
@@ -115,5 +121,6 @@ module.exports = {
   updateHabitSchema,
   toggleHabitSchema,
   heatmapQuerySchema,
+  workoutHeatmapQuerySchema,
   streakQuerySchema,
 };

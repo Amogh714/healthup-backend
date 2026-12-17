@@ -11,6 +11,9 @@ const pending = require("../agent/pending");
 
 const agentRouter = express.Router();
 
+// 60 s by default; AGENT_TIMEOUT_MS overrides it (the tests use a short one).
+const RUN_TIMEOUT_MS = () => Number(process.env.AGENT_TIMEOUT_MS) || 60_000;
+
 // POST /api/agent/run  { "prompt": "My bench has stalled, plan my next 2 weeks." }
 // Streams the agent's progress as Server-Sent Events. SSE over WebSocket because the
 // data only flows server -> client, and it is plain HTTP, so the cookie auth and
@@ -25,7 +28,8 @@ agentRouter.post("/run", userauth, validate(runSchema), async (req, res) => {
     Connection: "keep-alive",
     "X-Accel-Buffering": "no", // stops nginx-style proxies from holding the stream back
   });
-  res.flushHeaders();
+  res.flushHeaders(); // send the headers now so the browser starts reading at once
+  res.write(": open\n\n"); // an SSE comment: makes a buffering proxy forward the first bytes
 
   const emit = (type, data) => {
     if (res.writableEnded || res.destroyed) return;
@@ -39,7 +43,18 @@ agentRouter.post("/run", userauth, validate(runSchema), async (req, res) => {
     if (!res.writableEnded) controller.abort();
   });
 
-  await runAgent({ userId: req.user._id, prompt: req.body.prompt, model, signal: controller.signal, emit });
+  // Overall deadline: a hung model call ends with a clear error event instead of
+  // leaving the UI on "thinking" forever. Aborting also cancels the Gemini request.
+  const timer = setTimeout(() => {
+    emit("error", { message: "The coach took too long to respond. Please try again." });
+    controller.abort();
+  }, RUN_TIMEOUT_MS());
+
+  try {
+    await runAgent({ userId: req.user._id, prompt: req.body.prompt, model, signal: controller.signal, emit });
+  } finally {
+    clearTimeout(timer);
+  }
   res.end();
 });
 
@@ -50,7 +65,9 @@ agentRouter.post("/approve", userauth, validate(approveSchema), async (req, res)
   const plan = pending.take(req.user._id, req.body.planId);
   if (!plan) throw new HttpError(404, "That plan was not found or has expired");
 
-  const saved = await SavedPlan.create({ ...plan, user: req.user._id });
+  // Approving makes this the one active plan; older ones stay as history.
+  await SavedPlan.updateMany({ user: req.user._id, active: true }, { active: false });
+  const saved = await SavedPlan.create({ ...plan, user: req.user._id, active: true });
   res.status(201).json({ plan: saved });
 });
 

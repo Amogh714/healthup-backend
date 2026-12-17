@@ -3,3 +3,5 @@ node_modules
 claude.md
 NOTES.md
 client/dist
+.env.example
+.gitignore

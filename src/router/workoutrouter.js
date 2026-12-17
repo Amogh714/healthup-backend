@@ -11,6 +11,7 @@ const {
   createWorkoutSchema,
   updateWorkoutSchema,
   addExerciseSchema,
+  workoutHeatmapQuerySchema,
 } = require("../utils/validation");
 
 const workoutRouter = express.Router();
@@ -18,6 +19,9 @@ const workoutRouter = express.Router();
 // A workout with no edits for this long counts as abandoned.
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000; // 3 hours
 const MAX_EXERCISES = 30; // same limit as updateWorkoutSchema
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_HEATMAP_DAYS = 366; // same limit as the habit heatmap
+const MAX_BACKDATE_DAYS = 366; // how far back a workout can be logged
 
 // Every query includes `user: req.user._id`, so nobody can read or change
 // someone else's workout even if they guess its id.
@@ -77,6 +81,48 @@ workoutRouter.get("/workouts/previous", userauth, async (req, res) => {
   res.json({ date: last?.startedAt ?? null, sets: last?.exercises[0]?.sets ?? [] });
 });
 
+// GET /api/workouts/heatmap?from=2026-09-21&to=2026-12-14&tz=Asia/Kolkata
+// How many workouts you did on each day in the range (both ends included). Only
+// workouts with at least one finished set count. Days with none are left out.
+// Same shape as the habit heatmap: [{ date, count }], so the app can draw it the same way.
+workoutRouter.get("/workouts/heatmap", userauth, async (req, res) => {
+  const result = workoutHeatmapQuerySchema.safeParse(req.query);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    throw new HttpError(400, `${first.path.join(".")}: ${first.message}`);
+  }
+  const { from, to, tz } = result.data;
+
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz }); // throws RangeError for an unknown zone
+  } catch {
+    throw new HttpError(400, "tz: unknown timezone");
+  }
+  if (from > to) throw new HttpError(400, "from must not be after to");
+  const span = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+  if (!(span <= MAX_HEATMAP_DAYS)) {
+    throw new HttpError(400, `Range must be a valid one of at most ${MAX_HEATMAP_DAYS} days`);
+  }
+
+  const days = await Workout.aggregate([
+    {
+      // A padded window uses the (user, startedAt) index; the exact day check comes after grouping.
+      $match: {
+        user: req.user._id,
+        "exercises.sets.done": true,
+        startedAt: { $gte: new Date(Date.parse(from) - DAY_MS), $lt: new Date(Date.parse(to) + 2 * DAY_MS) },
+      },
+    },
+    // The calendar day in the user's timezone, as "YYYY-MM-DD", so late evenings stay on their own day.
+    { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$startedAt", timezone: tz } }, count: { $sum: 1 } } },
+    { $match: { _id: { $gte: from, $lte: to } } },
+    { $sort: { _id: 1 } },
+    { $project: { _id: 0, date: "$_id", count: 1 } },
+  ]);
+
+  res.json({ from, to, days });
+});
+
 // GET /api/workouts/predict?exercise=Bench%20press
 // Estimates your one-rep max for each past session (Epley), fits a trend line and
 // projects it 4 weeks ahead. Gemini then explains it in plain English.
@@ -104,7 +150,19 @@ workoutRouter.post("/workouts", userauth, validate(createWorkoutSchema), async (
   const active = await Workout.findOne({ user: req.user._id, finishedAt: null });
   if (active) throw new HttpError(409, "Finish your current workout first");
 
-  const workout = await Workout.create({ user: req.user._id, title: req.body.title });
+  // Logging an earlier day: the workout is stamped at noon UTC of that date, which is the
+  // same calendar day for anyone from UTC-12 to UTC+11. Without a date it starts now.
+  const { date } = req.body;
+  let startedAt;
+  if (date) {
+    const daysAgo = (Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(date)) / DAY_MS;
+    if (Number.isNaN(daysAgo) || daysAgo < -1 || daysAgo > MAX_BACKDATE_DAYS) {
+      throw new HttpError(400, `date must be a real day, not in the future, within ${MAX_BACKDATE_DAYS} days`);
+    }
+    if (daysAgo >= 1) startedAt = new Date(`${date}T12:00:00Z`);
+  }
+
+  const workout = await Workout.create({ user: req.user._id, title: req.body.title, startedAt });
   emitToUser(req.user._id, "workout:changed", { workout });
   res.status(201).json({ workout });
 });

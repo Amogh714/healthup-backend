@@ -12,19 +12,31 @@ const workoutRouter = require("./router/workoutrouter");
 const habitRouter = require("./router/habitrouter");
 const userRouter = require("./router/userrouter");
 const agentRouter = require("./router/agentrouter");
+const { goalRouter, planRouter } = require("./router/goalrouter");
 
 const app = express();
 
-app.use(cors({ origin: process.env.CLIENT_URL, credentials: true }));
+// Render (and most hosts) put a proxy in front of the app. Trusting one hop makes
+// req.ip and req.protocol describe the real client instead of the proxy.
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
+
+// The browser sends the origin without a trailing slash, so strip one from the env value.
+const clientOrigin = process.env.CLIENT_URL?.replace(/\/+$/, "");
+app.use(cors({ origin: clientOrigin, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 
-app.get("/api/health", (req, res) => res.json({ ok: true }));
+// For the host's health check and uptime pings. No auth, no database.
+const health = (req, res) => res.json({ ok: true });
+app.get("/health", health);
+app.get("/api/health", health);
 app.use("/", authRouter);
 app.use("/", workoutRouter);
 app.use("/", habitRouter);
 app.use("/", userRouter);
 app.use("/api/agent", agentRouter);
+app.use("/api/goal", goalRouter);
+app.use("/api/plan", planRouter);
 
 // These two must stay last: unknown URLs, then every error.
 app.use(notFound);
